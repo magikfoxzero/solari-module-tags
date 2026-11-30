@@ -8,6 +8,8 @@ import type { Tag } from '@/types/models';
 import type { PaginationMeta } from '@/types/api.types';
 import { useDebounce, useExport } from '@/hooks';
 import { useFolderFilterStore } from '@/store/folderFilterStore';
+import { toast } from '@/store/toastStore';
+import { getErrorMessage } from '@/utils/errorUtils';
 import {
   Tag as TagIcon,
   Search,
@@ -89,7 +91,8 @@ export function TagsPage() {
         });
       }
     } catch (error) {
-      console.error('Failed to load tags:', error);
+      // the empty list alone read "no tags"
+      toast.error('Error', getErrorMessage(error, 'Failed to load tags'));
       setTags([]);
     } finally {
       setLoading(false);
@@ -97,7 +100,7 @@ export function TagsPage() {
   }, [currentPage, pageSize, debouncedSearch, selectedFolderId]);
 
   useEffect(() => {
-    loadTags();
+    void loadTags(); // catches its own errors
   }, [loadTags]);
 
   const handleAddTag = () => {
@@ -150,7 +153,7 @@ export function TagsPage() {
           </div>
           <div className="flex gap-2 sm:gap-3">
             <button
-              onClick={handleExport}
+              onClick={() => void handleExport()}
               disabled={exporting}
               className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-space-700 hover:bg-space-600 rounded-lg transition-colors disabled:opacity-50"
             >

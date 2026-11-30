@@ -31,8 +31,20 @@ class UpdateTagRequest extends BaseApiFormRequest
      */
     public function rules(): array
     {
+        // unique in the tag's own partition, this tag aside (see StoreTagRequest): renaming a tag
+        // to another tag's name was the update's constraint violation, a 500. Only for a tag that
+        // exists in a partition: an unknown id gets no uniqueness rule (a rule scoped to a null
+        // partition would test `partition_id IS NULL`) and goes on to the controller's 404.
+        $id = $this->route('id');
+        $id = is_string($id) ? $id : '';
+        $partitionId = \Illuminate\Support\Facades\DB::table('tags')->where('record_id', $id)->value('partition_id');
+        $name = ['sometimes', 'string', 'max:100'];
+        if (is_string($partitionId) && $partitionId !== '') {
+            $name[] = \Illuminate\Validation\Rule::unique('tags', 'name')->where('partition_id', $partitionId)->ignore($id, 'record_id');
+        }
+
         return [
-            'name' => 'sometimes|string|max:100',
+            'name' => $name,
             'description' => 'nullable|string|max:500',
             'color' => ['nullable', 'string', 'max:20', 'regex:/^#([0-9A-Fa-f]{3}){1,2}$|^#[0-9A-Fa-f]{8}$/'],
             'icon' => 'nullable|string|max:50',

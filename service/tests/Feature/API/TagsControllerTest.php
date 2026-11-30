@@ -286,4 +286,129 @@ class TagsControllerTest extends TestCase
         $this->assertLessThan(1000, $executionTime,
             "List tags took {$executionTime}ms (should be under 1000ms)");
     }
+
+    /**
+     * A system tag is the platform's: only a system user may change or delete it. The SPA shows
+     * it with a System badge and offers Edit and Delete for it to system users only, showing the
+     * 403's reason (TagDetailPage), but PUT and DELETE /api/tags/{id} took both from its owner, a
+     * partition admin, or anyone else with update or delete access to it.
+     */
+    public function test_only_a_system_user_can_change_or_delete_a_system_tag()
+    {
+        $this->grantRegularUsers(['tags.update', 'tags.delete']);
+        $admin = $this->makePartitionAdmin();
+        $p = $this->partition->record_id;
+        $mine = $this->makeTag('tag-system-mine', 'mine', $this->regularUser, true);   // the platform's, made for the member
+        $everyone = $this->makeTag('tag-system-all', 'official', $this->systemUser, true);
+        $own = $this->makeTag('tag-own', 'my own', $this->regularUser, false);
+
+        foreach ([['owner', $this->regularUser, $mine], ['partition admin', $admin, $mine], ['partition admin', $admin, $everyone]] as [$who, $user, $tag]) {
+            $before = Tag::findOrFail($tag->record_id)->only(['name', 'description', 'color', 'category', 'is_public']);
+            $response = $this->authenticateAs($user, $p)
+                ->putJson("/api/tags/{$tag->record_id}", ['name' => 'renamed', 'color' => '#ff0000', 'category' => 'x']);
+            $this->assertSame(403, $response->status(), "{$who}: update {$tag->name}: ".$response->getContent());
+            $this->assertStringContainsString('system tag', (string) $response->json('result'));
+            $response = $this->authenticateAs($user, $p)->deleteJson("/api/tags/{$tag->record_id}");
+            $this->assertSame(403, $response->status(), "{$who}: delete {$tag->name}: ".$response->getContent());
+
+            $after = Tag::find($tag->record_id);
+            $this->assertNotNull($after, "{$who}: {$tag->name} is not deleted");
+            $this->assertSame($before, $after->only(array_keys($before)), "{$who}: {$tag->name} is unchanged");
+        }
+
+        // her own tags are hers to change as before; a system user may change a system tag
+        $this->authenticateAs($this->regularUser, $p)->putJson("/api/tags/{$own->record_id}", ['name' => 'still mine'])->assertStatus(200);
+        $this->authenticateAs($this->regularUser, $p)->deleteJson("/api/tags/{$own->record_id}")->assertStatus(200);
+        $this->authenticateAs($this->systemUser, $p)->putJson("/api/tags/{$everyone->record_id}", ['name' => 'official 2'])->assertStatus(200);
+        $this->assertSame('official 2', Tag::findOrFail($everyone->record_id)->name);
+        $this->authenticateAs($this->systemUser, $p)->deleteJson("/api/tags/{$mine->record_id}")->assertStatus(200);
+        $this->assertNull(Tag::find($mine->record_id));
+    }
+
+    /**
+     * Pins what was checked (2026-11-29): the tag requests carry no is_system (StoreTagRequest,
+     * UpdateTagRequest), and the controller passes only their validated() input on, so no request
+     * makes a tag a system tag or clears the flag. TagsPlugin's rules, createTagWithRelations()
+     * and Tag::$fillable no longer pass it through either (TagsPluginTest::
+     * it_ignores_is_system_in_plugin_input).
+     */
+    public function test_requests_cannot_set_or_clear_is_system()
+    {
+        $p = $this->partition->record_id;
+        $create = $this->authenticateAs($this->regularUser, $p)->postJson('/api/tags', ['name' => 'official', 'is_system' => true]);
+        $create->assertStatus(201);
+        $this->assertFalse($create->json('result.tag.is_system'));
+        $id = $create->json('result.tag.record_id');
+        $this->assertFalse(Tag::findOrFail($id)->is_system, 'stored by create');
+
+        $this->authenticateAs($this->systemUser, $p)->putJson("/api/tags/{$id}", ['is_system' => true, 'description' => 'edited'])
+            ->assertStatus(200);
+        $this->assertFalse(Tag::findOrFail($id)->is_system, 'not even a system user\'s update sets it');
+
+        $system = $this->makeTag('tag-system', 'platform', $this->systemUser, true);
+        $this->authenticateAs($this->systemUser, $p)->putJson("/api/tags/{$system->record_id}", ['is_system' => false, 'description' => 'edited'])
+            ->assertStatus(200);
+        $fresh = Tag::findOrFail($system->record_id);
+        $this->assertTrue($fresh->is_system, 'nor clears it');
+        $this->assertSame('edited', $fresh->description);
+    }
+
+    private function makeTag(string $id, string $name, IdentityUser $owner, bool $system): Tag
+    {
+        return Tag::forceCreate([ // is_system is not fillable
+            'record_id' => $id,
+            'partition_id' => $this->partition->record_id,
+            'name' => $name,
+            'is_public' => true,
+            'is_system' => $system,
+            'created_by' => $owner->record_id,
+        ]);
+    }
+
+    /** @param  list<string>  $names  tag permissions for the Regular Users group (setUp() gives read and create) */
+    private function grantRegularUsers(array $names): void
+    {
+        $group = \NewSolari\Identity\Models\Group::findOrFail('group-regular-users');
+        foreach ($names as $name) {
+            $permission = \NewSolari\Identity\Models\Permission::create([
+                'record_id' => 'perm-'.str_replace('.', '-', $name),
+                'name' => $name,
+                'permission_type' => ucfirst(explode('.', $name)[1]),
+                'entity_type' => 'Tag',
+                'partition_id' => $this->partition->record_id,
+                'plugin_id' => 'tags-mini-app',
+            ]);
+            $group->assignPermission($permission->record_id);
+        }
+    }
+
+    /** A member of the test partition who administers it (a group of it with partitions.admin). */
+    private function makePartitionAdmin(): IdentityUser
+    {
+        $admin = IdentityUser::create([
+            'record_id' => 'user-padmin-01',
+            'partition_id' => $this->partition->record_id,
+            'username' => 'partitionadmin',
+            'email' => 'padmin@example.com',
+            'password_hash' => 'password',
+            'is_active' => true,
+        ]);
+        $admin->partitions()->attach($this->partition->record_id);
+        $permission = \NewSolari\Identity\Models\Permission::create([
+            'record_id' => 'perm-partitions-admin',
+            'name' => 'partitions.admin',
+            'permission_type' => 'system',
+            'entity_type' => 'partitions',
+        ]);
+        $group = \NewSolari\Identity\Models\Group::create([
+            'record_id' => 'group-partition-admins',
+            'name' => 'Partition Admins',
+            'partition_id' => $this->partition->record_id,
+            'is_active' => true,
+        ]);
+        $group->assignPermission($permission->record_id);
+        $group->addUser($admin->record_id);
+
+        return $admin;
+    }
 }

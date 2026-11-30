@@ -31,8 +31,16 @@ class StoreTagRequest extends BaseApiFormRequest
      */
     public function rules(): array
     {
+        // A tag name is unique in its partition (the tags table's unique (name, partition_id), which
+        // counts deleted tags too): a duplicate was the insert's constraint violation, a 500
+        // (2026-11-30, core's TenantIsolationPropertyTest). The partition the tag is stored in:
+        // the request's (MiniAppBase::storedPartition()), else the caller's home.
+        $user = $this->attributes->get('authenticated_user');
+        $partitionId = \NewSolari\Core\Http\PartitionContext::validated($this)
+            ?? ($user instanceof \NewSolari\Core\Contracts\IdentityUserContract ? $user->getPartitionId() : null);
+
         return [
-            'name' => 'required|string|max:100',
+            'name' => ['required', 'string', 'max:100', \Illuminate\Validation\Rule::unique('tags', 'name')->where('partition_id', $partitionId)],
             'description' => 'nullable|string|max:500',
             'color' => ['nullable', 'string', 'max:20', 'regex:/^#([0-9A-Fa-f]{3}){1,2}$|^#[0-9A-Fa-f]{8}$/'],
             'icon' => 'nullable|string|max:50',

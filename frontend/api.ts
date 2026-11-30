@@ -1,4 +1,5 @@
 import apiClient, { unwrapResponse } from '@/api/client';
+import { fetchExport } from '@/api/exportFile';
 import type { ApiResponse, ListParams } from '@/types/api.types';
 import type {
   Tag,
@@ -48,8 +49,16 @@ export const getTag = async (id: string): Promise<Tag> => {
   return result.tag;
 };
 
+/** An edit: null clears these fields (a missing field is left unchanged; axios drops undefined) */
+export type TagUpdatePayload = Omit<TagUpdateInput, 'description' | 'color' | 'icon' | 'category'> & {
+  description?: string | null;
+  color?: string | null;
+  icon?: string | null;
+  category?: string | null;
+};
+
 // Update a tag
-export const updateTag = async (id: string, data: TagUpdateInput): Promise<Tag> => {
+export const updateTag = async (id: string, data: TagUpdatePayload): Promise<Tag> => {
   const response = await apiClient.put<ApiResponse<{ tag: Tag; message: string }>>(`/tags/${id}`, data);
   const result = unwrapResponse(response);
   return result.tag;
@@ -94,33 +103,9 @@ export const searchTags = async (params: SearchParams): Promise<{
   };
 };
 
-// Export tags
-export const exportTags = async (format: 'csv' | 'json' = 'csv'): Promise<Blob> => {
-  const response = await apiClient.get<ApiResponse<{
-    export: {
-      format: string;
-      data: string | object[];
-    };
-    message: string;
-  }>>('/tags/export', { params: { format } });
-
-  const result = unwrapResponse(response);
-  const exportData = result.export;
-
-  // Convert the data to appropriate format for download
-  let content: string;
-  let mimeType: string;
-
-  if (exportData.format === 'csv') {
-    content = exportData.data as string;
-    mimeType = 'text/csv';
-  } else {
-    content = JSON.stringify(exportData.data, null, 2);
-    mimeType = 'application/json';
-  }
-
-  return new Blob([content], { type: mimeType });
-};
+// Export tags: the file built from the JSON envelope's result.export (see @/api/exportFile)
+export const exportTags = async (format: 'csv' | 'json' = 'csv'): Promise<Blob> =>
+  fetchExport('/tags/export', format);
 
 // Get tags statistics
 export const getTagsStats = async (): Promise<Statistics> => {

@@ -21,9 +21,24 @@ class Tag extends BaseEntity
     protected $table = 'tags';
 
     /**
+     * Defaults of a new tag. is_system is false unless code sets it explicitly (forceFill); set
+     * here so a new tag's response carries it like a stored one's.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_system' => false,
+    ];
+
+    /**
      * The attributes that are mass assignable.
      *
-     * @var array
+     * Not is_system: it marks a tag the platform provides (the SPA shows a System badge and
+     * offers Edit and Delete to system users only; only a system user may change or delete it:
+     * TagsPlugin::systemTagRefusal()), so no input may set or clear it, whatever path it takes
+     * (as Folder).
+     *
+     * @var list<string>
      */
     protected $fillable = [
         'record_id',
@@ -34,7 +49,6 @@ class Tag extends BaseEntity
         'icon',
         'category',
         'is_public',
-        'is_system',
         'usage_count',
         'created_by',
         'updated_by',
@@ -45,7 +59,7 @@ class Tag extends BaseEntity
     /**
      * The attributes that should be cast.
      *
-     * @var array
+     * @var array<string, string>
      */
     protected $casts = [
         'record_id' => 'string',
@@ -62,6 +76,7 @@ class Tag extends BaseEntity
         'updated_by' => 'string',
     ];
 
+    /** @var array<string, string> */
     protected $validations = [
         'record_id' => 'nullable|string|max:36',
         'partition_id' => 'sometimes|string|max:36|exists:identity_partitions,record_id',
@@ -71,7 +86,6 @@ class Tag extends BaseEntity
         'icon' => 'nullable|string|max:50',
         'category' => 'nullable|string|max:100',
         'is_public' => 'boolean',
-        'is_system' => 'boolean',
         'usage_count' => 'nullable|integer|min:0',
         'created_by' => 'sometimes|string|max:36|exists:identity_users,record_id',
         'updated_by' => 'nullable|string|max:36|exists:identity_users,record_id',
@@ -81,6 +95,8 @@ class Tag extends BaseEntity
 
     /**
      * Get the tag with styling information.
+     *
+     * @return array{name: string, description: string|null, color: string, icon: string, category: string|null, usage_count: int, style: string, is_public: bool, is_system: bool}
      */
     public function getStyledTagAttribute(): array
     {

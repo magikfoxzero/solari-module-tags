@@ -83,10 +83,11 @@ return new class extends Migration
                 $table->index('original_record_id', 'tags_archive_original_record_id_index');
             });
         }
+
+        Schema::enableForeignKeyConstraints();
     }
 
     /**
-        Schema::enableForeignKeyConstraints();
      * Reverse the migrations.
      */
     public function down(): void

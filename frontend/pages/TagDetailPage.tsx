@@ -6,6 +6,8 @@ import { TagFormModal } from './TagFormModal';
 import { getTag, deleteTag } from '../api';
 import type { Tag } from '@/types/models';
 import { toast } from '@/store/toastStore';
+import { useAuthStore } from '@/store/authStore';
+import { getErrorMessage } from '@/utils/errorUtils';
 import {
   ArrowLeft,
   Edit,
@@ -29,6 +31,8 @@ export function TagDetailPage() {
   const [showFormModal, setShowFormModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Only a system user may edit or delete a system tag (TagsPlugin::systemTagRefusal())
+  const isSystemUser = useAuthStore((s) => s.user?.is_system_user ?? false);
 
   useEffect(() => {
     const loadTag = async () => {
@@ -40,13 +44,13 @@ export function TagDetailPage() {
         const data = await getTag(id);
         setTag(data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load tag');
+        setError(getErrorMessage(err, 'Failed to load tag'));
       } finally {
         setLoading(false);
       }
     };
 
-    loadTag();
+    void loadTag(); // catches its own errors
   }, [id]);
 
   const handleEdit = () => {
@@ -68,8 +72,8 @@ export function TagDetailPage() {
     try {
       await deleteTag(id);
       navigate('/apps/tags');
-    } catch {
-      toast.error('Error', 'Failed to delete tag');
+    } catch (err) {
+      toast.error('Error', getErrorMessage(err, 'Failed to delete tag'));
       setDeleting(false);
     }
   };
@@ -166,7 +170,7 @@ export function TagDetailPage() {
           </div>
           <div className="flex gap-3">
             <ShareButton entityType="tag" entityId={tag.record_id} entityName={tag.name} />
-            {!tag.is_system && (
+            {(!tag.is_system || isSystemUser) && (
               <>
                 <button
                   onClick={handleEdit}
@@ -350,7 +354,7 @@ export function TagDetailPage() {
                 Cancel
               </button>
               <button
-                onClick={handleDelete}
+                onClick={() => void handleDelete()}
                 disabled={deleting}
                 className="px-4 py-2 bg-red-900/50 hover:bg-red-800/50 text-red-200 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
               >

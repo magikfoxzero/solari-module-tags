@@ -188,4 +188,115 @@ class TagsPluginTest extends TestCase
         $tag->refresh();
         $this->assertEquals(4, $tag->usage_count);
     }
+
+    /**
+     * Only a system user may change or delete a system tag, through the plugin too: its owner may
+     * change and delete every other tag of hers, so updateDataItem()/deleteDataItem() took both
+     * from her (and from partition admins).
+     *
+     * @test
+     */
+    public function it_lets_only_a_system_user_change_or_delete_a_system_tag()
+    {
+        $member = IdentityUser::create([
+            'record_id' => 'tags-test-member',
+            'username' => 'tagsmember',
+            'email' => 'tagsmember@example.com',
+            'password_hash' => 'password',
+            'partition_id' => $this->partition->record_id,
+            'is_active' => true,
+        ]);
+        // read back, as a request loads it: the created model lacks the columns left to their
+        // defaults (usage_count), which an update would then write as null. forceCreate:
+        // is_system is not fillable
+        $make = fn (string $name, bool $system) => Tag::findOrFail(Tag::forceCreate([
+            'record_id' => (string) \Str::uuid(),
+            'name' => $name,
+            'partition_id' => $this->partition->record_id,
+            'created_by' => $member->record_id, // the member owns both
+            'is_system' => $system,
+        ])->record_id);
+        $own = $make('Mine', false);
+        $system = $make('Platform', true);
+
+        foreach (['update' => fn () => $this->plugin->updateDataItem($system, ['name' => 'Renamed'], $member),
+            'delete' => fn () => $this->plugin->deleteDataItem($system, $member)] as $what => $call) {
+            try {
+                $call();
+                $this->fail("{$what}: not refused");
+            } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+                $this->assertStringContainsString('system tag', $e->getMessage(), $what);
+            }
+        }
+        $fresh = Tag::find($system->record_id); // not fresh(): that reads a deleted row too
+        $this->assertNotNull($fresh, 'not deleted');
+        $this->assertSame('Platform', $fresh->name, 'unchanged');
+
+        // her own tag is hers to change as before; a system user may change the system tag
+        $this->assertTrue($this->plugin->updateDataItem($own, ['name' => 'Still mine'], $member));
+        $this->assertTrue($this->plugin->updateDataItem($system, ['name' => 'Renamed'], $this->user));
+        $this->assertSame('Renamed', Tag::find($system->record_id)?->name);
+        $this->assertTrue($this->plugin->deleteDataItem($system, $this->user));
+        $this->assertNull(Tag::find($system->record_id), 'deleted by the system user');
+        $this->assertTrue($this->plugin->deleteDataItem($own, $member));
+    }
+
+    /**
+     * The plugin path ignores is_system, as the HTTP one does (TagsControllerTest::
+     * test_requests_cannot_set_or_clear_is_system): createTagWithRelations() copied it from its
+     * input, getValidationRules() kept it for updateDataItem(), and Tag::$fillable let it through,
+     * so any caller passing raw input — a future endpoint, an import — made or unmade a system
+     * tag, even for a non-system user. Not even a system user's input sets or clears it now.
+     *
+     * @test
+     */
+    public function it_ignores_is_system_in_plugin_input()
+    {
+        $member = IdentityUser::create([
+            'record_id' => 'tags-test-flag-member',
+            'username' => 'tagsflagmember',
+            'email' => 'tagsflagmember@example.com',
+            'password_hash' => 'password',
+            'partition_id' => $this->partition->record_id,
+            'is_active' => true,
+        ]);
+        $member->partitions()->attach($this->partition->record_id);
+        $group = \NewSolari\Identity\Models\Group::create([
+            'record_id' => 'tags-test-flag-group', 'name' => 'Taggers', 'partition_id' => $this->partition->record_id, 'is_active' => true,
+        ]);
+        foreach (['create', 'update'] as $action) {
+            $permission = \NewSolari\Identity\Models\Permission::create([
+                'record_id' => "tags-test-flag-{$action}", 'name' => "tags.{$action}", 'permission_type' => ucfirst($action),
+                'entity_type' => 'Tag', 'partition_id' => $this->partition->record_id, 'plugin_id' => 'tags-mini-app',
+            ]);
+            $group->assignPermission($permission->record_id);
+        }
+        $group->addUser($member->record_id);
+
+        foreach (['member' => $member, 'system user' => $this->user] as $who => $user) {
+            $tag = $this->plugin->createTagWithRelations(['name' => "Asked by {$who}", 'is_system' => true], $user);
+            $this->assertFalse($tag->is_system, "{$who}: create");
+            $this->assertFalse(Tag::findOrFail($tag->record_id)->is_system, "{$who}: stored by create");
+
+            $this->plugin->updateDataItem(Tag::findOrFail($tag->record_id), ['is_system' => true, 'description' => 'edited'], $user);
+            $stored = Tag::findOrFail($tag->record_id);
+            $this->assertFalse($stored->is_system, "{$who}: update cannot set it");
+            $this->assertSame('edited', $stored->description, "{$who}: the rest of the update applies");
+        }
+
+        // nor can an update clear it (a system tag: set explicitly, never from input)
+        $system = Tag::findOrFail(Tag::forceCreate([
+            'record_id' => (string) \Str::uuid(),
+            'name' => 'Platform',
+            'partition_id' => $this->partition->record_id,
+            'created_by' => $this->user->record_id,
+            'is_system' => true,
+        ])->record_id);
+        $this->plugin->updateDataItem($system, ['is_system' => false, 'description' => 'edited'], $this->user);
+        $this->assertTrue(Tag::findOrFail($system->record_id)->is_system, 'update cannot clear it');
+
+        // and a new tag carries the default before it is read back
+        $this->assertFalse((new Tag)->is_system);
+        $this->assertArrayNotHasKey('is_system', $this->plugin->getValidationRules());
+    }
 }

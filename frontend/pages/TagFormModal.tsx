@@ -110,7 +110,14 @@ export function TagFormModal({ tag, onClose, onSave, sourcePlugin, sourceRecordI
       let createdTagResult: Tag | undefined;
 
       if (tag) {
-        await updateTag(tag.record_id, tagData);
+        // an emptied field must go as null: axios drops undefined and the API kept the old value
+        await updateTag(tag.record_id, {
+          ...tagData,
+          description: tagData.description ?? null,
+          color: tagData.color ?? null,
+          icon: tagData.icon ?? null,
+          category: tagData.category ?? null,
+        });
       } else {
         createdTagResult = await createTag(tagData);
 
@@ -165,7 +172,7 @@ export function TagFormModal({ tag, onClose, onSave, sourcePlugin, sourceRecordI
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
           {/* Tag Name */}
           <div>
             <label className="block text-space-300 text-sm mb-2">

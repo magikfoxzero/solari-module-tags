@@ -4,8 +4,12 @@ namespace NewSolari\Tags;
 
 use NewSolari\Core\Contracts\IdentityUserContract;
 use NewSolari\Core\Plugin\MiniAppBase;
+use NewSolari\Tags\Models\Tag;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * @extends MiniAppBase<\NewSolari\Tags\Models\Tag>
+ */
 class TagsPlugin extends MiniAppBase
 {
     /**
@@ -56,6 +60,13 @@ class TagsPlugin extends MiniAppBase
 
     /**
      * Get data validation rules
+     *
+     * No is_system: createDataItem()/updateDataItem() keep only validated fields, so data that
+     * reaches them cannot set or clear it (as FoldersPlugin). A system tag is the platform's
+     * (systemTagRefusal()); nothing creates one today, so there is no createSystemTag() — one
+     * would set it explicitly (forceFill), never from input.
+     *
+     * @return array<string, string>
      */
     public function getValidationRules(): array
     {
@@ -67,7 +78,6 @@ class TagsPlugin extends MiniAppBase
             'icon' => 'nullable|string|max:50',
             'category' => 'nullable|string|max:100',
             'is_public' => 'boolean',
-            'is_system' => 'boolean',
             'usage_count' => 'nullable|integer|min:0',
             'partition_id' => 'sometimes|string|max:36|exists:identity_partitions,record_id',
             'created_by' => 'sometimes|string|max:36|exists:identity_users,record_id',
@@ -80,7 +90,7 @@ class TagsPlugin extends MiniAppBase
     /**
      * Apply search filter to query
      *
-     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     * @param  \Illuminate\Database\Eloquent\Builder<Tag>  $query
      */
     public function applySearchFilter($query, string $searchTerm): void
     {
@@ -97,7 +107,8 @@ class TagsPlugin extends MiniAppBase
     /**
      * Get tags with additional related data
      *
-     * @return \Illuminate\Database\Eloquent\Builder
+     * @param  array<string, mixed>  $filters  request filters (MiniAppBase::getDataQuery())
+     * @return \Illuminate\Database\Eloquent\Builder<Tag>
      */
     public function getTagsQuery(IdentityUserContract $user, array $filters = [], bool $withRelations = false)
     {
@@ -112,7 +123,7 @@ class TagsPlugin extends MiniAppBase
     /**
      * Create a tag
      *
-     * @return \NewSolari\Tags\Models\Tag
+     * @param  array<string, mixed>  $data  request input
      *
      * @throws \Exception
      */
@@ -128,29 +139,84 @@ class TagsPlugin extends MiniAppBase
                 'icon' => $data['icon'] ?? null,
                 'category' => $data['category'] ?? null,
                 'is_public' => $data['is_public'] ?? false,
-                'is_system' => $data['is_system'] ?? false,
+                // no is_system: input never makes a system tag (see getValidationRules())
                 'usage_count' => $data['usage_count'] ?? 0,
-                'partition_id' => $user->partition_id,
-                'created_by' => $user->record_id,
+                'partition_id' => $user->getPartitionId(),
+                'created_by' => $user->getRecordId(),
                 'source_plugin' => $data['source_plugin'] ?? null,
                 'source_record_id' => $data['source_record_id'] ?? null,
             ];
 
-            $tag = $this->createDataItem($tagData, $user);
+            $tag = $this->createDataItem($tagData, $user); // a Tag: MiniAppBase<Tag>
 
             return $tag;
 
         } catch (\Exception $e) {
             Log::error('Failed to create tag', [
                 'error' => $e->getMessage(),
-                'user_id' => $user->record_id,
+                'user_id' => $user->getRecordId(),
             ]);
             throw $e;
         }
     }
 
     /**
+     * Why $user may not change or delete $tag, or null when nothing here stands in the way (the
+     * caller still checks checkDataAccess()). A system tag (is_system) is the platform's: only a
+     * system user may change or delete it, not its owner nor a partition admin. The SPA shows it
+     * with a System badge and offers Edit and Delete for it to system users only (TagDetailPage),
+     * and shows this refusal's text when the API answers 403 (TagsController); the API is what
+     * enforces it: PUT and DELETE /api/tags/{id} took both from anyone with update or delete
+     * access to the tag.
+     *
+     * Not in checkDataAccess(), whose 'update' RecordAccessPropertyTest holds equal to
+     * RecordAccess::canUpdate (for code that holds a tag but not this plugin). Tagging records
+     * with a system tag stays open: that needs read access to the tag, not this.
+     */
+    public function systemTagRefusal(Tag $tag, IdentityUserContract $user): ?string
+    {
+        if ($tag->is_system && ! $user->isSystemUser()) {
+            return 'Permission denied: only a system administrator can change or delete a system tag';
+        }
+
+        return null;
+    }
+
+    /**
+     * Refused (AuthorizationException) when systemTagRefusal() refuses $user: a system tag.
+     * TagsController::update() answers that 403 before it gets here.
+     *
+     * @param  array<string, mixed>  $data  request input
+     */
+    public function updateDataItem(\NewSolari\Core\Entity\BaseEntity $entity, array $data, IdentityUserContract $user): bool
+    {
+        $refusal = $entity instanceof Tag ? $this->systemTagRefusal($entity, $user) : null;
+        if ($refusal !== null) {
+            throw new \Illuminate\Auth\Access\AuthorizationException($refusal);
+        }
+
+        return parent::updateDataItem($entity, $data, $user);
+    }
+
+    /**
+     * Refused (AuthorizationException) when systemTagRefusal() refuses $user: a system tag.
+     * TagsController::destroy() answers that 403 before it gets here.
+     */
+    public function deleteDataItem(\NewSolari\Core\Entity\BaseEntity $entity, IdentityUserContract $user): bool
+    {
+        $refusal = $entity instanceof Tag ? $this->systemTagRefusal($entity, $user) : null;
+        if ($refusal !== null) {
+            throw new \Illuminate\Auth\Access\AuthorizationException($refusal);
+        }
+
+        return parent::deleteDataItem($entity, $user);
+    }
+
+    /**
      * Export tags data
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{format: 'json', data: array<int, mixed>}|array{format: 'csv', data: string}
      */
     public function exportTags(IdentityUserContract $user, array $filters = [], string $format = 'json'): array
     {
@@ -185,19 +251,16 @@ class TagsPlugin extends MiniAppBase
     /**
      * Convert tags data to CSV format
      *
-     * @param  \Illuminate\Support\Collection  $tags
+     * Built by core's CsvExport, which neutralises cells a spreadsheet would run as formulas
+     * (CSV injection); plain fputcsv() escaped nothing.
+     *
+     * @param  \Illuminate\Support\Collection<int, Tag>  $tags
      */
     protected function convertToCsv($tags): string
     {
-        // Use PHP's built-in CSV generation
-        $output = fopen('php://temp', 'r+');
-        fputcsv($output, [
-            'ID', 'Name', 'Description', 'Color', 'Icon', 'Category',
-            'Is Public', 'Is System', 'Usage Count', 'Created At', 'Updated At',
-        ]);
-
+        $rows = [];
         foreach ($tags as $tag) {
-            fputcsv($output, [
+            $rows[] = [
                 $tag->record_id ?? '',
                 $tag->name ?? '',
                 $tag->description ?? '',
@@ -209,18 +272,19 @@ class TagsPlugin extends MiniAppBase
                 $tag->usage_count ?? 0,
                 $tag->created_at ?? '',
                 $tag->updated_at ?? '',
-            ]);
+            ];
         }
 
-        rewind($output);
-        $csvContent = stream_get_contents($output);
-        fclose($output);
-
-        return $csvContent;
+        return \NewSolari\Core\Support\CsvExport::fromRows([
+            'ID', 'Name', 'Description', 'Color', 'Icon', 'Category',
+            'Is Public', 'Is System', 'Usage Count', 'Created At', 'Updated At',
+        ], $rows);
     }
 
     /**
      * Get tags statistics
+     *
+     * @return array{total_tags: int, public_tags: int, private_tags: int, system_tags: int, user_tags: int, by_category: array<int|string, int>, total_usage: int, most_used_tags: list<array<string, mixed>>}
      */
     public function getStatistics(IdentityUserContract $user): array
     {
@@ -233,21 +297,21 @@ class TagsPlugin extends MiniAppBase
             'private_tags' => $tags->where('is_public', false)->count(),
             'system_tags' => $tags->where('is_system', true)->count(),
             'user_tags' => $tags->where('is_system', false)->count(),
-            'by_category' => $tags->groupBy('category')->map->count()->toArray(),
-            'total_usage' => $tags->sum('usage_count'),
-            'most_used_tags' => $tags->sortByDesc('usage_count')->take(10)->values()->toArray(),
+            'by_category' => $tags->groupBy('category')->map(fn ($group) => $group->count())->all(),
+            'total_usage' => array_sum(array_map(fn (Tag $tag): int => (int) $tag->usage_count, $tags->all())),
+            'most_used_tags' => array_values($tags->sortByDesc('usage_count')->take(10)->map(fn (Tag $tag) => $tag->toArray())->all()),
         ];
     }
 
     /**
-     * Increment tag usage count
+     * Increment tag usage count (never below 0: the column is unsigned)
      *
      * @param  \NewSolari\Tags\Models\Tag  $tag
      */
     public function incrementUsageCount($tag, int $incrementBy = 1): bool
     {
         try {
-            $tag->usage_count += $incrementBy;
+            $tag->usage_count = max(0, $tag->usage_count + $incrementBy);
 
             return $tag->save();
         } catch (\Exception $e) {
