@@ -41,7 +41,7 @@ class StoreTagRequest extends BaseApiFormRequest
 
         return [
             'name' => ['required', 'string', 'max:100', \Illuminate\Validation\Rule::unique('tags', 'name')->where('partition_id', $partitionId)],
-            'description' => 'nullable|string|max:500',
+            'description' => 'nullable|string|max:255', // its column (VARCHAR(255)), as the plugin and the model (it said 500)
             'color' => ['nullable', 'string', 'max:20', 'regex:/^#([0-9A-Fa-f]{3}){1,2}$|^#[0-9A-Fa-f]{8}$/'],
             'icon' => 'nullable|string|max:50',
             'category' => 'nullable|string|max:100',

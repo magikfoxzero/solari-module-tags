@@ -81,7 +81,7 @@ class Tag extends BaseEntity
         'record_id' => 'nullable|string|max:36',
         'partition_id' => 'sometimes|string|max:36|exists:identity_partitions,record_id',
         'name' => 'required|string|max:100',
-        'description' => 'nullable|string|max:500',
+        'description' => 'nullable|string|max:255', // its column, in every layer (CRUD's R4: 500 here and in the requests)
         'color' => 'nullable|string|max:20',
         'icon' => 'nullable|string|max:50',
         'category' => 'nullable|string|max:100',

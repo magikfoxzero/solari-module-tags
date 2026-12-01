@@ -18,11 +18,11 @@ use Tests\TestCase;
  * GET /api/tags/search?q=0 answered 400 "Search term is required". The generic mini-app search
  * (core MiniAppControllerTrait::searchWithPlugin) and the custom searches that copy it (news,
  * private-messages, inventory-objects, ...) test the term with empty(), which is true for the
- * string "0". A tag, a note or a person named "Release 0" or "0" cannot be found by that digit.
+ * string "0". A tag, a note or a person named "Release 0" or "0" could not be found by that digit.
  *
- * Open (reported 2026-12-01 to the coordinator: product code in core and several modules): pinned
- * incomplete while the term "0" is refused. When it is searched, delete the markTestIncomplete()
- * branch so that a regression fails.
+ * Fixed 2026-12-01 (OWNER-MISC): every search route reads its term with core's
+ * BaseController::requiredSearchTermFrom(): blank (null or empty after trimming) is a 400, "0" is a
+ * term. Core's SearchTermRuleTest covers the helper and the generic search.
  */
 class SearchTermZeroTest extends TestCase
 {
@@ -65,9 +65,12 @@ class SearchTermZeroTest extends TestCase
     #[Test]
     public function test_a_blank_search_is_still_refused(): void
     {
-        $this->authenticateAs($this->user, $this->partition->record_id)
-            ->getJson('/api/tags/search?q=')
-            ->assertStatus(400);
+        foreach (['', '%20%20'] as $blank) {
+            $this->authenticateAs($this->user, $this->partition->record_id)
+                ->getJson('/api/tags/search?q='.$blank)
+                ->assertStatus(400)
+                ->assertJsonPath('result', 'Search term is required');
+        }
     }
 
     #[Test]
@@ -84,10 +87,6 @@ class SearchTermZeroTest extends TestCase
     {
         $response = $this->authenticateAs($this->user, $this->partition->record_id)->getJson('/api/tags/search?q=0');
 
-        if ($response->status() === 400 && str_contains((string) $response->getContent(), 'Search term is required')) {
-            $this->markTestIncomplete('open, reported 2026-12-01: GET /api/tags/search?q=0 answers 400 "Search term is required" '
-                .'(empty() is true for "0" in MiniAppControllerTrait::searchWithPlugin and the searches that copy it)');
-        }
         $response->assertStatus(200);
         $content = (string) $response->getContent();
         $this->assertStringContainsString('tag-zero-release', $content);

@@ -82,7 +82,7 @@ class TagsPlugin extends MiniAppBase
             'partition_id' => 'sometimes|string|max:36|exists:identity_partitions,record_id',
             'created_by' => 'sometimes|string|max:36|exists:identity_users,record_id',
             'updated_by' => 'nullable|string|max:36|exists:identity_users,record_id',
-            'source_plugin' => 'nullable|string|max:100',
+            'source_plugin' => 'nullable|string|max:64', // its column (it said 100; the model and the request 64)
             'source_record_id' => 'nullable|string|max:36',
         ];
     }
