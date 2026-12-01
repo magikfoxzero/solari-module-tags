@@ -8,6 +8,8 @@ use NewSolari\Tags\Models\Tag;
 use NewSolari\Tags\TagsPlugin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
 
 class TagsControllerTest extends TestCase
 {
@@ -97,12 +99,9 @@ class TagsControllerTest extends TestCase
         ]);
     }
 
-    /**
-     * @test
-     *
-     * @group security
-     * @group sql_injection
-     */
+    #[Group('security')]
+    #[Group('sql_injection')]
+    #[Test]
     public function test_sql_injection_in_tag_name()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -114,12 +113,9 @@ class TagsControllerTest extends TestCase
         $this->assertDatabaseHas('tags', ['record_id' => $this->tag->record_id]);
     }
 
-    /**
-     * @test
-     *
-     * @group security
-     * @group xss
-     */
+    #[Group('security')]
+    #[Group('xss')]
+    #[Test]
     public function test_xss_in_tag_name()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -135,12 +131,9 @@ class TagsControllerTest extends TestCase
         $this->assertStringNotContainsString('<script>', $tag['name'] ?? '');
     }
 
-    /**
-     * @test
-     *
-     * @group security
-     * @group csrf
-     */
+    #[Group('security')]
+    #[Group('csrf')]
+    #[Test]
     public function test_create_tag_requires_authentication()
     {
         $response = $this->postJson('/api/tags', [
@@ -150,12 +143,9 @@ class TagsControllerTest extends TestCase
         $response->assertStatus(401);
     }
 
-    /**
-     * @test
-     *
-     * @group security
-     * @group mass_assignment
-     */
+    #[Group('security')]
+    #[Group('mass_assignment')]
+    #[Test]
     public function test_cannot_mass_assign_record_id()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -167,11 +157,8 @@ class TagsControllerTest extends TestCase
         $this->assertContains($response->status(), [201, 422, 500]);
     }
 
-    /**
-     * @test
-     *
-     * @group validation
-     */
+    #[Group('validation')]
+    #[Test]
     public function test_tag_name_is_required()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -185,11 +172,8 @@ class TagsControllerTest extends TestCase
         $this->assertFalse($data['value']);
     }
 
-    /**
-     * @test
-     *
-     * @group functional
-     */
+    #[Group('functional')]
+    #[Test]
     public function test_create_tag()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -207,11 +191,8 @@ class TagsControllerTest extends TestCase
         $this->assertEquals('important', $tag['name'] ?? '');
     }
 
-    /**
-     * @test
-     *
-     * @group functional
-     */
+    #[Group('functional')]
+    #[Test]
     public function test_list_tags()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -223,11 +204,8 @@ class TagsControllerTest extends TestCase
         $this->assertTrue($data['value']);
     }
 
-    /**
-     * @test
-     *
-     * @group edge_cases
-     */
+    #[Group('edge_cases')]
+    #[Test]
     public function test_view_nonexistent_tag()
     {
         $response = $this->authenticateAs($this->systemUser)
@@ -236,11 +214,8 @@ class TagsControllerTest extends TestCase
         $response->assertStatus(404);
     }
 
-    /**
-     * @test
-     *
-     * @group edge_cases
-     */
+    #[Group('edge_cases')]
+    #[Test]
     public function test_tag_with_unicode_name()
     {
         $unicodeName = '标签测试 Étiquette 🏷️';
@@ -257,11 +232,8 @@ class TagsControllerTest extends TestCase
         $this->assertEquals($unicodeName, $tag['name'] ?? '');
     }
 
-    /**
-     * @test
-     *
-     * @group performance
-     */
+    #[Group('performance')]
+    #[Test]
     public function test_list_tags_performance()
     {
         for ($i = 0; $i < 20; $i++) {

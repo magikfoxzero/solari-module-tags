@@ -8,6 +8,7 @@ use NewSolari\Tags\Models\Tag;
 use NewSolari\Tags\TagsPlugin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
 
 class TagsPluginTest extends TestCase
 {
@@ -42,7 +43,7 @@ class TagsPluginTest extends TestCase
         $this->user->setSystemUser(true);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_plugin_metadata()
     {
         $this->assertEquals('tags-mini-app', $this->plugin->getId());
@@ -50,14 +51,14 @@ class TagsPluginTest extends TestCase
         $this->assertNotEmpty($this->plugin->getDescription());
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_data_model()
     {
         $model = $this->plugin->getDataModel();
         $this->assertEquals(Tag::class, $model);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_validation_rules()
     {
         $rules = $this->plugin->getValidationRules();
@@ -66,7 +67,7 @@ class TagsPluginTest extends TestCase
         $this->assertArrayHasKey('is_public', $rules);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_create_a_tag_with_relations()
     {
         $tagData = [
@@ -83,7 +84,7 @@ class TagsPluginTest extends TestCase
         $this->assertEquals($this->user->record_id, $tag->created_by);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_required_fields_when_creating_tag()
     {
         $this->expectException(\Exception::class);
@@ -95,14 +96,14 @@ class TagsPluginTest extends TestCase
         $this->plugin->createTagWithRelations($invalidData, $this->user);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_tags_query()
     {
         $query = $this->plugin->getTagsQuery($this->user);
         $this->assertInstanceOf(\Illuminate\Database\Eloquent\Builder::class, $query);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_apply_search_filter()
     {
         $query = Tag::query();
@@ -113,7 +114,7 @@ class TagsPluginTest extends TestCase
         $this->assertStringContainsString('LIKE', $sql);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_export_tags_data()
     {
         Tag::create([
@@ -131,7 +132,7 @@ class TagsPluginTest extends TestCase
         $this->assertIsArray($exportData['data']);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_statistics()
     {
         Tag::create([
@@ -153,7 +154,7 @@ class TagsPluginTest extends TestCase
         $this->assertArrayHasKey('total_usage', $stats);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_increment_usage_count()
     {
         $tag = Tag::create([
@@ -171,7 +172,7 @@ class TagsPluginTest extends TestCase
         $this->assertEquals(1, $tag->usage_count);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_decrement_usage_count()
     {
         $tag = Tag::create([
@@ -193,9 +194,8 @@ class TagsPluginTest extends TestCase
      * Only a system user may change or delete a system tag, through the plugin too: its owner may
      * change and delete every other tag of hers, so updateDataItem()/deleteDataItem() took both
      * from her (and from partition admins).
-     *
-     * @test
      */
+    #[Test]
     public function it_lets_only_a_system_user_change_or_delete_a_system_tag()
     {
         $member = IdentityUser::create([
@@ -247,9 +247,8 @@ class TagsPluginTest extends TestCase
      * input, getValidationRules() kept it for updateDataItem(), and Tag::$fillable let it through,
      * so any caller passing raw input — a future endpoint, an import — made or unmade a system
      * tag, even for a non-system user. Not even a system user's input sets or clears it now.
-     *
-     * @test
      */
+    #[Test]
     public function it_ignores_is_system_in_plugin_input()
     {
         $member = IdentityUser::create([
