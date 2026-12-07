@@ -58,6 +58,7 @@ class TagsCrudPropertyTest extends CrudPropertyTestCase
             ? null : 'usage_count '.json_encode($item['usage_count'] ?? 'missing').' (expected 0: no record is tagged with it)';
         $spec->excluded = 'system tags (none can be made through the API; their guard has its own tests), links to tags (usage_count: TagsUsageCountPropertyTest), statistics, shares';
 
+        $spec->coreColumnFilters = true; // core's column rule on every filterable column (FILT-6)
         return $spec;
     }
 
