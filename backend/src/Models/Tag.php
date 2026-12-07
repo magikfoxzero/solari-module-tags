@@ -6,6 +6,8 @@ use NewSolari\Core\Entity\BaseEntity;
 use NewSolari\Core\Entity\Traits\HasUnifiedRelationships;
 use NewSolari\Core\Entity\Traits\HasSourcePlugin;
 use NewSolari\Core\Entity\Traits\Shareable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class Tag extends BaseEntity
 {
@@ -31,6 +33,16 @@ class Tag extends BaseEntity
     ];
 
     /**
+     * usage_count is computed when read (getUsageCountAttribute()), never stored: every answer
+     * that carries a tag carries it.
+     *
+     * @var list<string>
+     */
+    protected $appends = [
+        'usage_count',
+    ];
+
+    /**
      * The attributes that are mass assignable.
      *
      * Not is_system: it marks a tag the platform provides (the SPA shows a System badge and
@@ -49,7 +61,6 @@ class Tag extends BaseEntity
         'icon',
         'category',
         'is_public',
-        'usage_count',
         'created_by',
         'updated_by',
         'source_plugin',
@@ -70,7 +81,6 @@ class Tag extends BaseEntity
         'category' => 'string',
         'is_public' => 'boolean',
         'is_system' => 'boolean',
-        'usage_count' => 'integer',
         'partition_id' => 'string',
         'created_by' => 'string',
         'updated_by' => 'string',
@@ -86,12 +96,67 @@ class Tag extends BaseEntity
         'icon' => 'nullable|string|max:50',
         'category' => 'nullable|string|max:100',
         'is_public' => 'boolean',
-        'usage_count' => 'nullable|integer|min:0',
         'created_by' => 'sometimes|string|max:36|exists:identity_users,record_id',
         'updated_by' => 'nullable|string|max:36|exists:identity_users,record_id',
         'source_plugin' => 'nullable|string|max:64',
         'source_record_id' => 'nullable|string|max:36',
     ];
+
+    /** A use of a tag: the link HasTags::attachTag() writes (HasTags::tags() reads), a record => this tag. */
+    public const USE_RELATIONSHIP = 'tagged_with';
+
+    public const USE_TARGET_TYPE = 'tag';
+
+    /**
+     * How many records are tagged with this tag, counted when read (the owner's answer W4-13,
+     * 2026-12-05): its live uses. A use is an entity_relationships row of type 'tagged_with' whose
+     * target is this tag (target_type 'tag', as HasTags::attachTag() writes it), not deleted, and
+     * stored in the tag's partition: a link stored in another partition is not counted (the count
+     * would tell this partition's readers about another tenant's records; core refuses such a link
+     * between two models). Nothing stores the count: the usage_count column, which nothing kept up
+     * to date (every tag showed 0 uses: TAG-03), is gone (migration 2026_12_06_000900).
+     *
+     * A query with withUsageCount() loads it with the row (the list, search, export and
+     * statistics: one query); for a tag read without it (show, create, update) it is counted here.
+     */
+    public function getUsageCountAttribute(): int
+    {
+        $loaded = $this->attributes['usage_count'] ?? null;
+        if (is_int($loaded)) {
+            return $loaded;
+        }
+        if (is_numeric($loaded)) {
+            return (int) $loaded;
+        }
+
+        return self::uses()
+            ->where('entity_relationships.target_id', $this->record_id)
+            ->where('entity_relationships.partition_id', $this->partition_id)
+            ->count();
+    }
+
+    /**
+     * Load usage_count with each row (getUsageCountAttribute()): the table's columns plus the
+     * count of the tag's uses, as a correlated subquery.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeWithUsageCount(Builder $query): void
+    {
+        $query->addSelect(['usage_count' => self::uses()
+            ->selectRaw('count(*)')
+            ->whereColumn('entity_relationships.target_id', $this->qualifyColumn('record_id'))
+            ->whereColumn('entity_relationships.partition_id', $this->qualifyColumn('partition_id'))]);
+    }
+
+    /** The live uses of any tag: entity_relationships' live 'tagged_with' rows aimed at a tag. */
+    private static function uses(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('entity_relationships')
+            ->where('entity_relationships.relationship_type', self::USE_RELATIONSHIP)
+            ->where('entity_relationships.target_type', self::USE_TARGET_TYPE)
+            ->where('entity_relationships.deleted', false);
+    }
 
     /**
      * Get the tag with styling information.

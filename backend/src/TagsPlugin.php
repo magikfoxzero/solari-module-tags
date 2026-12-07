@@ -78,7 +78,7 @@ class TagsPlugin extends MiniAppBase
             'icon' => 'nullable|string|max:50',
             'category' => 'nullable|string|max:100',
             'is_public' => 'boolean',
-            'usage_count' => 'nullable|integer|min:0',
+            // no usage_count: counted when read (Tag::getUsageCountAttribute()), never input
             'partition_id' => 'sometimes|string|max:36|exists:identity_partitions,record_id',
             'created_by' => 'sometimes|string|max:36|exists:identity_users,record_id',
             'updated_by' => 'nullable|string|max:36|exists:identity_users,record_id',
@@ -114,6 +114,9 @@ class TagsPlugin extends MiniAppBase
     {
         $query = $this->getDataQuery($user, $filters);
 
+        // each tag's uses counted with the row (Tag::getUsageCountAttribute()): list, search, export
+        $query->withUsageCount();
+
         // Default sorting
         $query->orderBy('name');
 
@@ -139,8 +142,8 @@ class TagsPlugin extends MiniAppBase
                 'icon' => $data['icon'] ?? null,
                 'category' => $data['category'] ?? null,
                 'is_public' => $data['is_public'] ?? false,
-                // no is_system: input never makes a system tag (see getValidationRules())
-                'usage_count' => $data['usage_count'] ?? 0,
+                // no is_system: input never makes a system tag (see getValidationRules()); no
+                // usage_count: counted when read (Tag::getUsageCountAttribute())
                 'partition_id' => $user->getPartitionId(),
                 'created_by' => $user->getRecordId(),
                 'source_plugin' => $data['source_plugin'] ?? null,
@@ -269,7 +272,7 @@ class TagsPlugin extends MiniAppBase
                 $tag->category ?? '',
                 ($tag->is_public ?? false) ? 'Yes' : 'No',
                 ($tag->is_system ?? false) ? 'Yes' : 'No',
-                $tag->usage_count ?? 0,
+                $tag->usage_count, // its uses, counted (getTagsQuery(): withUsageCount())
                 $tag->created_at ?? '',
                 $tag->updated_at ?? '',
             ];
@@ -288,8 +291,9 @@ class TagsPlugin extends MiniAppBase
      */
     public function getStatistics(IdentityUserContract $user): array
     {
-        $query = $this->getDataQuery($user);
-        $tags = $query->get();
+        // the readable tags with their uses counted (Tag::getUsageCountAttribute()), by name: the
+        // most used first, tags used alike in name order (sortByDesc() keeps the order of equals)
+        $tags = $this->getDataQuery($user)->withUsageCount()->orderBy('name')->get();
 
         return [
             'total_tags' => $tags->count(),
@@ -298,50 +302,11 @@ class TagsPlugin extends MiniAppBase
             'system_tags' => $tags->where('is_system', true)->count(),
             'user_tags' => $tags->where('is_system', false)->count(),
             'by_category' => $tags->groupBy('category')->map(fn ($group) => $group->count())->all(),
-            'total_usage' => array_sum(array_map(fn (Tag $tag): int => (int) $tag->usage_count, $tags->all())),
-            'most_used_tags' => array_values($tags->sortByDesc('usage_count')->take(10)->map(fn (Tag $tag) => $tag->toArray())->all()),
+            'total_usage' => array_sum(array_map(fn (Tag $tag): int => $tag->usage_count, $tags->all())),
+            'most_used_tags' => array_values($tags->sortByDesc(fn (Tag $tag): int => $tag->usage_count)->take(10)->map(fn (Tag $tag) => $tag->toArray())->all()),
         ];
     }
 
-    /**
-     * Increment tag usage count (never below 0: the column is unsigned)
-     *
-     * @param  \NewSolari\Tags\Models\Tag  $tag
-     */
-    public function incrementUsageCount($tag, int $incrementBy = 1): bool
-    {
-        try {
-            $tag->usage_count = max(0, $tag->usage_count + $incrementBy);
-
-            return $tag->save();
-        } catch (\Exception $e) {
-            Log::error('Failed to increment tag usage count', [
-                'tag_id' => $tag->record_id,
-                'error' => $e->getMessage(),
-            ]);
-
-            return false;
-        }
-    }
-
-    /**
-     * Decrement tag usage count
-     *
-     * @param  \NewSolari\Tags\Models\Tag  $tag
-     */
-    public function decrementUsageCount($tag, int $decrementBy = 1): bool
-    {
-        try {
-            $tag->usage_count = max(0, $tag->usage_count - $decrementBy);
-
-            return $tag->save();
-        } catch (\Exception $e) {
-            Log::error('Failed to decrement tag usage count', [
-                'tag_id' => $tag->record_id,
-                'error' => $e->getMessage(),
-            ]);
-
-            return false;
-        }
-    }
+    // (incrementUsageCount() / decrementUsageCount(), which nothing called, are gone with the
+    // stored count: a tag's uses are counted when read, Tag::getUsageCountAttribute().)
 }

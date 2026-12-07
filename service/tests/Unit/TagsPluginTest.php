@@ -142,7 +142,6 @@ class TagsPluginTest extends TestCase
             'created_by' => $this->user->record_id,
             'is_public' => false,
             'is_system' => false,
-            'usage_count' => 5,
         ]);
 
         $stats = $this->plugin->getStatistics($this->user);
@@ -154,40 +153,31 @@ class TagsPluginTest extends TestCase
         $this->assertArrayHasKey('total_usage', $stats);
     }
 
+    /**
+     * usage_count is counted when read, not stored (W4-13): a tag read with the list query's
+     * withUsageCount() and one read alone answer the same live tagged_with links. (The
+     * increment / decrement methods of the stored count, which nothing called, are gone.)
+     */
     #[Test]
-    public function it_can_increment_usage_count()
+    public function it_counts_usage_when_read()
     {
         $tag = Tag::create([
             'record_id' => (string) \Str::uuid(),
             'name' => 'Usage Test',
             'partition_id' => $this->partition->record_id,
             'created_by' => $this->user->record_id,
-            'usage_count' => 0,
         ]);
+        foreach (['note-1', 'note-2'] as $noteId) {
+            \NewSolari\Core\Entity\Models\EntityRelationship::create([
+                'source_type' => 'note', 'source_id' => $noteId, 'target_type' => 'tag', 'target_id' => $tag->record_id,
+                'relationship_type' => 'tagged_with', 'partition_id' => $this->partition->record_id, 'created_by' => $this->user->record_id,
+            ]);
+        }
 
-        $result = $this->plugin->incrementUsageCount($tag);
-        $this->assertTrue($result);
-
-        $tag->refresh();
-        $this->assertEquals(1, $tag->usage_count);
-    }
-
-    #[Test]
-    public function it_can_decrement_usage_count()
-    {
-        $tag = Tag::create([
-            'record_id' => (string) \Str::uuid(),
-            'name' => 'Usage Test',
-            'partition_id' => $this->partition->record_id,
-            'created_by' => $this->user->record_id,
-            'usage_count' => 5,
-        ]);
-
-        $result = $this->plugin->decrementUsageCount($tag);
-        $this->assertTrue($result);
-
-        $tag->refresh();
-        $this->assertEquals(4, $tag->usage_count);
+        $this->assertSame(2, Tag::findOrFail($tag->record_id)->usage_count, 'counted for a tag read alone');
+        $this->assertSame(2, Tag::query()->withUsageCount()->findOrFail($tag->record_id)->usage_count, 'loaded with the row');
+        $this->assertSame(2, Tag::findOrFail($tag->record_id)->toArray()['usage_count'] ?? null, 'in its JSON');
+        $this->assertFalse(method_exists($this->plugin, 'incrementUsageCount'), 'no stored count to increment');
     }
 
     /**
@@ -207,7 +197,7 @@ class TagsPluginTest extends TestCase
             'is_active' => true,
         ]);
         // read back, as a request loads it: the created model lacks the columns left to their
-        // defaults (usage_count), which an update would then write as null. forceCreate:
+        // defaults, which an update would then write as null. forceCreate:
         // is_system is not fillable
         $make = fn (string $name, bool $system) => Tag::findOrFail(Tag::forceCreate([
             'record_id' => (string) \Str::uuid(),

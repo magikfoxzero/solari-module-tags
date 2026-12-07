@@ -20,7 +20,11 @@ use PHPUnit\Framework\Attributes\Test;
  * The field spec is written from StoreTagRequest / UpdateTagRequest (they validate first), the
  * plugin's getValidationRules() (validateData runs after them: description max:255 there, the
  * column's size, though the requests allow 500), the create_tags migration (a name is unique per
- * partition, deleted tags included) and createTagWithRelations (usage_count 0, never is_system).
+ * partition, deleted tags included) and createTagWithRelations (never is_system). usage_count is
+ * counted when read (W4-13: the tag's live tagged_with links), no column since migration
+ * 2026_12_06_000900, so no field of the spec (a field is a column): a body's usage_count is
+ * ignored (extraInjections) and every answer's tag carries 0 ($itemCheck), as the harness links
+ * nothing to a tag (the counting itself: TagsUsageCountPropertyTest).
  */
 class TagsCrudPropertyTest extends CrudPropertyTestCase
 {
@@ -42,7 +46,6 @@ class TagsCrudPropertyTest extends CrudPropertyTestCase
                 CrudField::string('category', 100)->searchable(),
                 CrudField::bool('is_public'),
                 CrudField::bool('is_system')->readOnly(),
-                CrudField::int('usage_count', 0, 4294967295)->default(0)->readOnly(),
                 CrudField::string('source_plugin', 64)->createOnly(),
                 CrudField::string('source_record_id', 36)->createOnly(),
             ],
@@ -50,7 +53,10 @@ class TagsCrudPropertyTest extends CrudPropertyTestCase
         );
         $spec->sourceTracking = true;
         $spec->extraInjections = [['is_system', true], ['usage_count', 999]];
-        $spec->excluded = 'system tags (none can be made through the API; their guard has its own tests), usage counting by other apps, statistics, shares';
+        // counted, never stored or taken from a body: no links here, so 0 in every answer
+        $spec->itemCheck = fn ($m, string $userId, array $rec, array $item, string $op): ?string => ($item['usage_count'] ?? null) === 0
+            ? null : 'usage_count '.json_encode($item['usage_count'] ?? 'missing').' (expected 0: no record is tagged with it)';
+        $spec->excluded = 'system tags (none can be made through the API; their guard has its own tests), links to tags (usage_count: TagsUsageCountPropertyTest), statistics, shares';
 
         return $spec;
     }
