@@ -13,9 +13,14 @@ const module: ModuleFrontend = {
         const { searchTags } = await import('./api');
         const perPage = (params?.perPage as number) ?? 20;
         const result = await searchTags({ q: query, per_page: perPage });
+        // with the fields its kind is read from: pickers group and mark tags by kind (TAGKIND-7)
         return (result.tags ?? []).map(t => ({
           record_id: t.record_id,
           name: t.name,
+          is_system: t.is_system,
+          is_public: t.is_public,
+          created_by: t.created_by,
+          partition_id: t.partition_id,
         }));
       },
       defaultRelationship: 'tagged_with',

@@ -132,25 +132,104 @@ class TagsPluginTest extends TestCase
         $this->assertIsArray($exportData['data']);
     }
 
+    /**
+     * The statistics count tags by kind, under the kinds' names (TAGKIND-7, coverage/tags.md
+     * TAG-10): system, partition (is_public, not system) and personal (neither). They said
+     * public_tags / private_tags, and counted a system tag as public or private by its stored
+     * is_public too.
+     */
     #[Test]
     public function it_can_get_statistics()
     {
-        Tag::create([
-            'record_id' => (string) \Str::uuid(),
-            'name' => 'Stats Test Tag',
-            'partition_id' => $this->partition->record_id,
-            'created_by' => $this->user->record_id,
-            'is_public' => false,
-            'is_system' => false,
-        ]);
+        foreach (['Personal one' => [false, false], 'Personal two' => [false, false], 'Partition' => [true, false], 'System' => [true, true]] as $name => [$public, $system]) {
+            Tag::forceCreate([
+                'record_id' => (string) \Str::uuid(),
+                'name' => $name,
+                'partition_id' => $this->partition->record_id,
+                'created_by' => $this->user->record_id,
+                'is_public' => $public,
+                'is_system' => $system,
+            ]);
+        }
 
         $stats = $this->plugin->getStatistics($this->user);
 
         $this->assertIsArray($stats);
-        $this->assertArrayHasKey('total_tags', $stats);
-        $this->assertArrayHasKey('public_tags', $stats);
-        $this->assertArrayHasKey('system_tags', $stats);
+        $this->assertSame(4, $stats['total_tags']);
+        $this->assertSame(
+            ['system_tags' => 1, 'partition_tags' => 1, 'personal_tags' => 2],
+            array_intersect_key($stats, ['system_tags' => 0, 'partition_tags' => 0, 'personal_tags' => 0]),
+        );
+        $this->assertArrayNotHasKey('public_tags', $stats);
+        $this->assertArrayNotHasKey('private_tags', $stats);
         $this->assertArrayHasKey('total_usage', $stats);
+    }
+
+    /** tag_type names the kind: system, partition, personal (it said public / private). */
+    #[Test]
+    public function it_names_the_kind_in_tag_type()
+    {
+        $kinds = [];
+        foreach (['personal' => [false, false], 'partition' => [true, false], 'system' => [true, true]] as $kind => [$public, $system]) {
+            $tag = Tag::forceCreate([
+                'record_id' => (string) \Str::uuid(),
+                'name' => "Kind {$kind}",
+                'partition_id' => $this->partition->record_id,
+                'created_by' => $this->user->record_id,
+                'is_public' => $public,
+                'is_system' => $system,
+            ]);
+            $kinds[$kind] = Tag::findOrFail($tag->record_id)->tag_type;
+        }
+
+        $this->assertSame(['personal' => 'personal', 'partition' => 'partition', 'system' => 'system'], $kinds);
+    }
+
+    /**
+     * A system tag is seen by everyone in its partition (TAGKIND-7's kinds), so it is stored shared:
+     * is_public, which every reader's query keys on (RecordAccess), whatever the code creating it
+     * passed. A system tag stored private was seen by its creator alone, and its name, unique among
+     * the partition's shared names, then told nobody else why theirs was refused.
+     */
+    #[Test]
+    public function it_stores_a_system_tag_shared()
+    {
+        $tag = Tag::forceCreate([
+            'record_id' => (string) \Str::uuid(),
+            'name' => 'Platform',
+            'partition_id' => $this->partition->record_id,
+            'created_by' => $this->user->record_id,
+            'is_public' => false,
+            'is_system' => true,
+        ]);
+
+        $this->assertTrue(Tag::findOrFail($tag->record_id)->is_public, 'stored shared');
+
+        Tag::findOrFail($tag->record_id)->forceFill(['is_public' => false])->save();
+        $this->assertTrue(Tag::findOrFail($tag->record_id)->is_public, 'and kept so');
+    }
+
+    /**
+     * A plugin write that meets the name index (a race past the request's rule, or a caller
+     * without the request) is a validation error on name, which the controller answers 422: not
+     * the UniqueConstraintViolationException it answered 500 ("Failed to create item").
+     */
+    #[Test]
+    public function it_refuses_a_taken_name_as_a_validation_error()
+    {
+        $this->plugin->createTagWithRelations(['name' => 'Taken', 'is_public' => true], $this->user);
+        $other = $this->plugin->createTagWithRelations(['name' => 'Free', 'is_public' => true], $this->user);
+
+        foreach (['create' => fn () => $this->plugin->createTagWithRelations(['name' => 'Taken', 'is_public' => true], $this->user),
+            'update' => fn () => $this->plugin->updateDataItem(Tag::findOrFail($other->record_id), ['name' => 'Taken'], $this->user)] as $what => $call) {
+            try {
+                $call();
+                $this->fail("{$what}: not refused");
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->assertSame(['name'], array_keys($e->errors()), $what);
+            }
+        }
+        $this->assertSame('Free', Tag::findOrFail($other->record_id)->name);
     }
 
     /**

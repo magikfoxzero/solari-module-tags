@@ -6,6 +6,8 @@ import { addItemToFolder } from '@/modules/folders/api';
 import { useFolderFilterStore } from '@/store/folderFilterStore';
 import type { Tag, TagCreateInput } from '@/types/models';
 import { toast } from '@/store/toastStore';
+import { TagKindIcon } from '@/components/tags/TagKind';
+import { usePartitionName } from '@/components/tags/tagKinds';
 
 interface TagFormModalProps {
   tag: Tag | null;
@@ -56,6 +58,7 @@ export function TagFormModal({ tag, onClose, onSave, sourcePlugin, sourceRecordI
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  const partitionName = usePartitionName(tag?.partition_id);
 
   useEffect(() => {
     if (tag) {
@@ -304,21 +307,34 @@ export function TagFormModal({ tag, onClose, onSave, sourcePlugin, sourceRecordI
             </p>
           </div>
 
-          {/* Public Toggle */}
-          <div className="flex items-center gap-3">
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={formData.is_public}
-                onChange={(e) =>
-                  setFormData({ ...formData, is_public: e.target.checked })
-                }
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-space-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
-            </label>
-            <span className="text-space-200">Make this tag public</span>
-          </div>
+          {/* Kind (TAGKIND-7: it was "Make this tag public"); a system tag's is the platform's */}
+          {tag?.is_system ? (
+            <div className="flex items-center gap-2 text-space-200">
+              <TagKindIcon tag={tag} size={16} />
+              <span>System tag</span>
+            </div>
+          ) : (
+            <fieldset>
+              <legend className="block text-space-300 text-sm mb-2">Kind</legend>
+              <div className="flex flex-wrap gap-4">
+                {([
+                  [false, 'Personal', 'Its owner, and those it is shared with'],
+                  [true, `Shared in ${partitionName}`, 'Everyone in the partition'],
+                ] as const).map(([shared, label, hint]) => (
+                  <label key={label} className="flex items-center gap-2 cursor-pointer text-space-200" title={hint}>
+                    <input
+                      type="radio"
+                      name="tag-kind"
+                      checked={formData.is_public === shared}
+                      onChange={() => setFormData({ ...formData, is_public: shared })}
+                    />
+                    <TagKindIcon tag={{ is_public: shared, partition_id: tag?.partition_id }} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           {/* Preview */}
           <div>
@@ -338,6 +354,10 @@ export function TagFormModal({ tag, onClose, onSave, sourcePlugin, sourceRecordI
                 )}
                 {formData.name || 'Tag Name'}
               </span>
+              <TagKindIcon
+                tag={{ is_system: tag?.is_system ?? false, is_public: formData.is_public, partition_id: tag?.partition_id }}
+                className="ml-2 text-space-300 align-middle"
+              />
             </div>
           </div>
 

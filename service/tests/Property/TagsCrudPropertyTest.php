@@ -19,8 +19,8 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * The field spec is written from StoreTagRequest / UpdateTagRequest (they validate first), the
  * plugin's getValidationRules() (validateData runs after them: description max:255 there, the
- * column's size, though the requests allow 500), the create_tags migration (a name is unique per
- * partition, deleted tags included) and createTagWithRelations (never is_system). usage_count is
+ * column's size, though the requests allow 500), the tags migrations (a name is unique per
+ * partition and kind, deleted tags included: $uniqueScope) and createTagWithRelations (never is_system). usage_count is
  * counted when read (W4-13: the tag's live tagged_with links), no column since migration
  * 2026_12_06_000900, so no field of the spec (a field is a column): a body's usage_count is
  * ignored (extraInjections) and every answer's tag carries 0 ($itemCheck), as the harness links
@@ -52,6 +52,11 @@ class TagsCrudPropertyTest extends CrudPropertyTestCase
             seedBody: ['name' => 'seed tag', 'description' => 'seeded text', 'color' => '#abc'],
         );
         $spec->sourceTracking = true;
+        // a name is unique by kind (TAGKIND-7, coverage/tags.md TAG-08): system and partition tags
+        // share the partition's name space, each member's personal tags are their own (the
+        // migration 2026_12_08_000600's name_scope; Tag::nameScopeFor())
+        $spec->uniqueScope = fn (array $fields, string $owner): string => ($fields['is_system'] ?? false) === true || ($fields['is_public'] ?? false) === true
+            ? '' : $owner;
         $spec->extraInjections = [['is_system', true], ['usage_count', 999]];
         // counted, never stored or taken from a body: no links here, so 0 in every answer
         $spec->itemCheck = fn ($m, string $userId, array $rec, array $item, string $op): ?string => ($item['usage_count'] ?? null) === 0

@@ -14,13 +14,19 @@ import {
   Trash2,
   Tag as TagIcon,
   Folder,
-  Eye,
-  EyeOff,
   BarChart3,
   Calendar,
-  Shield,
 } from 'lucide-react';
 import { ShareButton } from '@/components/common';
+import { TagKindIcon } from '@/components/tags/TagKind';
+import { tagKindOf, usePartitionName, TAG_KIND_NAMES, type TagKind } from '@/components/tags/tagKinds';
+
+/** Who sees a tag of each kind (TAGKIND-7; the owner's table: RecordAccess reads is_public). */
+const KIND_EXPLAINED: Record<TagKind, (partition: string) => string> = {
+  system: partition => `A system tag: provided by the platform and seen by everyone in ${partition}. Only a system administrator changes it.`,
+  partition: partition => `Shared in ${partition}: everyone there sees it.`,
+  personal: () => 'Personal: seen by its owner, those it is shared with, and the partition\'s administrators.',
+};
 
 export function TagDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -33,6 +39,7 @@ export function TagDetailPage() {
   const [deleting, setDeleting] = useState(false);
   // Only a system user may edit or delete a system tag (TagsPlugin::systemTagRefusal())
   const isSystemUser = useAuthStore((s) => s.user?.is_system_user ?? false);
+  const partitionName = usePartitionName(tag?.partition_id);
 
   useEffect(() => {
     const loadTag = async () => {
@@ -160,12 +167,8 @@ export function TagDetailPage() {
                 )}
                 {tag.name}
               </span>
-              {tag.is_system && (
-                <span className="px-2 py-1 bg-blue-900/50 text-blue-300 rounded text-xs flex items-center gap-1">
-                  <Shield size={12} />
-                  System
-                </span>
-              )}
+              {/* its kind: System / Shared in <partition> / Personal (TAGKIND-7) */}
+              <TagKindIcon tag={tag} size={18} className="text-space-300" />
             </div>
           </div>
           <div className="flex gap-3">
@@ -277,27 +280,14 @@ export function TagDetailPage() {
 
         {/* Right Column - Metadata */}
         <div className="space-y-6">
-          {/* Visibility */}
+          {/* Kind (TAGKIND-7: it was Visibility, Public / Private) */}
           <div className="glass-card p-6">
-            <h2 className="text-lg font-semibold mb-4">Visibility</h2>
-            <div className="flex items-center gap-2">
-              {tag.is_public ? (
-                <>
-                  <Eye size={20} className="text-green-400" />
-                  <span className="text-green-400">Public</span>
-                </>
-              ) : (
-                <>
-                  <EyeOff size={20} className="text-space-400" />
-                  <span className="text-space-300">Private</span>
-                </>
-              )}
+            <h2 className="text-lg font-semibold mb-4">Kind</h2>
+            <div className="flex items-center gap-2 text-space-200">
+              <TagKindIcon tag={tag} size={20} />
+              <span>{TAG_KIND_NAMES[tagKindOf(tag)]}</span>
             </div>
-            <p className="text-space-500 text-sm mt-2">
-              {tag.is_public
-                ? 'This tag is visible to all users in the partition.'
-                : 'This tag is only visible to you.'}
-            </p>
+            <p className="text-space-500 text-sm mt-2">{KIND_EXPLAINED[tagKindOf(tag)](partitionName)}</p>
           </div>
 
           {/* Metadata */}

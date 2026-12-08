@@ -43,6 +43,49 @@ class Tag extends BaseEntity
     ];
 
     /**
+     * name_scope is the database's, generated from the row (migration 2026_12_08_000600): the name
+     * space of the unique name index, which no answer needs (is_system and is_public say the kind).
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'name_scope',
+    ];
+
+    /**
+     * The name space of a tag (TAGKIND-7, coverage/tags.md TAG-08): system and partition tags share
+     * the partition's ('' - as the generated column tags.name_scope says), each member's personal
+     * tags are their own (the creator's id). A name is unique within its partition and name space.
+     */
+    public static function nameScopeFor(bool $system, bool $public, string $createdBy): string
+    {
+        return $system || $public ? '' : $createdBy;
+    }
+
+    /** The refusal of a name taken in its name space: the unique rule's own text, wherever it is refused. */
+    public const NAME_TAKEN = 'The name has already been taken.';
+
+    /** The kind as a reader reads it (the CSV export's Kind column): System, Partition or Personal. */
+    public function kindLabel(): string
+    {
+        return ucfirst($this->tag_type);
+    }
+
+    /**
+     * A system tag is seen by everyone in its partition (TAGKIND-7's kinds), and the read rule
+     * (RecordAccess) keys on is_public: so a system tag is stored shared, whatever the code making
+     * it passed (is_system is set by code only: see $fillable).
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Tag $tag): void {
+            if ($tag->is_system && ! $tag->is_public) {
+                $tag->is_public = true;
+            }
+        });
+    }
+
+    /**
      * The attributes that are mass assignable.
      *
      * Not is_system: it marks a tag the platform provides (the SPA shows a System badge and
@@ -197,16 +240,18 @@ class Tag extends BaseEntity
     }
 
     /**
-     * Get the tag's type.
+     * The tag's kind (TAGKIND-7, coverage/tags.md TAG-10): 'system' (is_system: the platform's, seen
+     * by everyone in the partition), 'partition' (is_public: shared in its partition) or 'personal'
+     * (neither: its owner's, and whoever it is shared with). It said 'public' and 'private'.
      */
     public function getTagTypeAttribute(): string
     {
         if ($this->is_system) {
             return 'system';
         } elseif ($this->is_public) {
-            return 'public';
+            return 'partition';
         } else {
-            return 'private';
+            return 'personal';
         }
     }
 

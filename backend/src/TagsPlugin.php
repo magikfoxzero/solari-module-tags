@@ -150,10 +150,16 @@ class TagsPlugin extends MiniAppBase
                 'source_record_id' => $data['source_record_id'] ?? null,
             ];
 
-            $tag = $this->createDataItem($tagData, $user); // a Tag: MiniAppBase<Tag>
+            try {
+                $tag = $this->createDataItem($tagData, $user); // a Tag: MiniAppBase<Tag>
+            } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+                throw self::nameTakenOr($e);
+            }
 
             return $tag;
 
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e; // a refusal, not a failure: the controller answers it 422
         } catch (\Exception $e) {
             Log::error('Failed to create tag', [
                 'error' => $e->getMessage(),
@@ -198,7 +204,30 @@ class TagsPlugin extends MiniAppBase
             throw new \Illuminate\Auth\Access\AuthorizationException($refusal);
         }
 
-        return parent::updateDataItem($entity, $data, $user);
+        try {
+            return parent::updateDataItem($entity, $data, $user);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            throw self::nameTakenOr($e);
+        }
+    }
+
+    /**
+     * A write that met the tags' unique name index (TAG-08: unique(partition_id, name,
+     * name_scope)) - one racing another past the request's rule, or a caller without the request -
+     * as the request's own refusal: a validation error on name, which the controller answers 422
+     * (MiniAppControllerTrait). It was the 500 "Failed to create item" / "Failed to update item".
+     * Any other unique violation (the primary key) is returned as it was.
+     */
+    private static function nameTakenOr(\Illuminate\Database\UniqueConstraintViolationException $e): \Exception
+    {
+        $message = $e->getMessage();
+        foreach (['name_scope', 'tags_name_partition_id_unique', 'tags.name,'] as $nameIndex) {
+            if (str_contains($message, $nameIndex)) {
+                return \Illuminate\Validation\ValidationException::withMessages(['name' => [Tag::NAME_TAKEN]]);
+            }
+        }
+
+        return $e;
     }
 
     /**
@@ -270,8 +299,7 @@ class TagsPlugin extends MiniAppBase
                 $tag->color ?? '',
                 $tag->icon ?? '',
                 $tag->category ?? '',
-                ($tag->is_public ?? false) ? 'Yes' : 'No',
-                ($tag->is_system ?? false) ? 'Yes' : 'No',
+                $tag->kindLabel(), // System / Partition / Personal (TAG-10: it was "Is Public" and "Is System")
                 $tag->usage_count, // its uses, counted (getTagsQuery(): withUsageCount())
                 $tag->created_at ?? '',
                 $tag->updated_at ?? '',
@@ -280,26 +308,31 @@ class TagsPlugin extends MiniAppBase
 
         return \NewSolari\Core\Support\CsvExport::fromRows([
             'ID', 'Name', 'Description', 'Color', 'Icon', 'Category',
-            'Is Public', 'Is System', 'Usage Count', 'Created At', 'Updated At',
+            'Kind', 'Usage Count', 'Created At', 'Updated At',
         ], $rows);
     }
 
     /**
      * Get tags statistics
      *
-     * @return array{total_tags: int, public_tags: int, private_tags: int, system_tags: int, user_tags: int, by_category: array<int|string, int>, total_usage: int, most_used_tags: list<array<string, mixed>>}
+     * Counted by kind (TAGKIND-7, coverage/tags.md TAG-10): system_tags, partition_tags (shared in
+     * the partition, not system), personal_tags; they were public_tags / private_tags, which
+     * counted a system tag by its stored is_public too. user_tags: every tag that is not a system one.
+     *
+     * @return array{total_tags: int, system_tags: int, partition_tags: int, personal_tags: int, user_tags: int, by_category: array<int|string, int>, total_usage: int, most_used_tags: list<array<string, mixed>>}
      */
     public function getStatistics(IdentityUserContract $user): array
     {
         // the readable tags with their uses counted (Tag::getUsageCountAttribute()), by name: the
         // most used first, tags used alike in name order (sortByDesc() keeps the order of equals)
         $tags = $this->getDataQuery($user)->withUsageCount()->orderBy('name')->get();
+        $kinds = $tags->countBy(fn (Tag $tag): string => $tag->tag_type);
 
         return [
             'total_tags' => $tags->count(),
-            'public_tags' => $tags->where('is_public', true)->count(),
-            'private_tags' => $tags->where('is_public', false)->count(),
-            'system_tags' => $tags->where('is_system', true)->count(),
+            'system_tags' => $kinds->get('system', 0),
+            'partition_tags' => $kinds->get('partition', 0),
+            'personal_tags' => $kinds->get('personal', 0),
             'user_tags' => $tags->where('is_system', false)->count(),
             'by_category' => $tags->groupBy('category')->map(fn ($group) => $group->count())->all(),
             'total_usage' => array_sum(array_map(fn (Tag $tag): int => $tag->usage_count, $tags->all())),

@@ -21,6 +21,15 @@ import {
   Folder,
 } from 'lucide-react';
 import { DEBOUNCE, PAGINATION } from '@/constants/ui';
+import { TagKindIcon } from '@/components/tags/TagKind';
+import { tagKindOf, TAG_KIND_NAMES, type TagKind } from '@/components/tags/tagKinds';
+
+/** The Kind column's badge per kind (it was Visibility: Public / Private, TAGKIND-7). */
+const KIND_STYLES: Record<TagKind, string> = {
+  system: 'bg-blue-900/50 text-blue-300',
+  partition: 'bg-green-900/50 text-green-300',
+  personal: 'bg-space-700 text-space-300',
+};
 
 export function TagsPage() {
   const [tags, setTags] = useState<Tag[]>([]);
@@ -257,7 +266,7 @@ export function TagsPage() {
                     Usage
                   </th>
                   <th className="text-center p-3 md:p-4 text-space-200 font-semibold hidden md:table-cell">
-                    Visibility
+                    Kind
                   </th>
                   <th className="text-center p-3 md:p-4 text-space-200 font-semibold">
                     Actions
@@ -283,11 +292,8 @@ export function TagsPage() {
                           )}
                           {tag.name}
                         </span>
-                        {tag.is_system && (
-                          <span className="px-2 py-0.5 bg-blue-900/50 text-blue-300 rounded text-xs">
-                            System
-                          </span>
-                        )}
+                        {/* its kind: System / Shared in <partition> / Personal (TAGKIND-7) */}
+                        <TagKindIcon tag={tag} className="text-space-300" />
                         {/* Show category on mobile */}
                         <span className="sm:hidden text-xs text-space-400">
                           {tag.category || 'Uncategorized'}
@@ -307,13 +313,9 @@ export function TagsPage() {
                     </td>
                     <td className="p-3 md:p-4 text-center hidden md:table-cell">
                       <span
-                        className={`px-2 py-1 rounded text-xs ${
-                          tag.is_public
-                            ? 'bg-green-900/50 text-green-300'
-                            : 'bg-space-700 text-space-300'
-                        }`}
+                        className={`px-2 py-1 rounded text-xs ${KIND_STYLES[tagKindOf(tag)]}`}
                       >
-                        {tag.is_public ? 'Public' : 'Private'}
+                        {TAG_KIND_NAMES[tagKindOf(tag)]}
                       </span>
                     </td>
                     <td className="p-3 md:p-4">
