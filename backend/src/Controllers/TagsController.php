@@ -93,9 +93,11 @@ class TagsController extends BaseController
 
     /**
      * 403 when the caller may otherwise change or delete this tag but it is a system tag and they
-     * are not a system user (TagsPlugin::systemTagRefusal()). The plugin refuses that too, but by
-     * throwing, which updateWithPlugin()/destroyWithPlugin() answer with a 500. Null in every
-     * other case, also for a missing tag or one they may not change at all: the trait answers
+     * are not a system user (TagsPlugin::systemTagRefusal()). The plugin refuses that too, by
+     * throwing an AuthorizationException, which updateWithPlugin()/destroyWithPlugin() let through
+     * to the exception renderer: also a 403 with the same text, but in the renderer's body (with a
+     * `message` key); this answers first, in the controller's own errorResponse() shape. Null in
+     * every other case, also for a missing tag or one they may not change at all: the trait answers
      * those (404, 403) as for any tag, without saying it is a system tag.
      */
     protected function systemTagDenied(Request $request, string $id, string $action): ?JsonResponse
