@@ -197,7 +197,7 @@ class TagsPluginBehaviourTest extends TestCase
         $export = (new TagsPlugin)->exportTags($sys, [], 'csv');
 
         $this->assertSame('csv', $export['format']);
-        $rows = array_map('str_getcsv', array_values(array_filter(preg_split('/\r?\n/', (string) $export['data']))));
+        $rows = array_map(static fn (string $line): array => str_getcsv($line, ',', '"', '\\'), array_values(array_filter(preg_split('/\r?\n/', (string) $export['data']))));
         $row = array_combine($rows[0], $rows[1]);
         $this->assertSame(['Full', 'Desc', '#ff0000', 'star', 'Cat', 'Partition', '1'], [
             $row['Name'], $row['Description'], $row['Color'], $row['Icon'], $row['Category'], $row['Kind'], $row['Usage Count'],

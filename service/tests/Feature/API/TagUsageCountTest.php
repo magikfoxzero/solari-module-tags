@@ -77,7 +77,7 @@ class TagUsageCountTest extends TestCase
         $this->assertSame(['Archive' => 0, 'Evidence' => 2], $this->counts($this->api()->getJson('/api/tags/export?format=json')->assertOk()->json('result.export.data')), 'export, JSON');
 
         $csv = (string) $this->api()->getJson('/api/tags/export?format=csv')->assertOk()->json('result.export.data');
-        $lines = array_map('str_getcsv', array_values(array_filter(explode("\n", $csv), fn (string $l) => trim($l) !== '')));
+        $lines = array_map(static fn (string $line): array => str_getcsv($line, ',', '"', '\\'), array_values(array_filter(explode("\n", $csv), fn (string $l) => trim($l) !== '')));
         $column = array_search('Usage Count', $lines[0], true);
         $this->assertIsInt($column, 'the CSV has a Usage Count column: '.$csv);
         $csvCounts = [];

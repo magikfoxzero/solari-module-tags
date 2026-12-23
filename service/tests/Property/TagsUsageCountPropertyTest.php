@@ -184,7 +184,7 @@ class TagsUsageCountPropertyTest extends TestCase
 
         [$status, $json, $text] = $this->send($actor, $header, 'GET', 'api/tags/export?format=csv');
         $this->assertSame(200, $status, "{$who}: export csv: {$text}");
-        $rows = array_map('str_getcsv', array_values(array_filter(preg_split('/\r?\n/', (string) ($json['result']['export']['data'] ?? '')) ?: [], fn (string $l) => $l !== '')));
+        $rows = array_map(static fn (string $line): array => str_getcsv($line, ',', '"', '\\'), array_values(array_filter(preg_split('/\r?\n/', (string) ($json['result']['export']['data'] ?? '')) ?: [], fn (string $l) => $l !== '')));
         $column = array_search('Usage Count', $rows[0] ?? [], true);
         $this->assertIsInt($column, "{$who}: export csv: no Usage Count column: {$text}");
         $csv = [];
