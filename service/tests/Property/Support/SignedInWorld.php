@@ -59,7 +59,7 @@ trait SignedInWorld
         file_put_contents($publicKeyPath, openssl_pkey_get_details($key)['key']);
         config([
             'services.identity.endpoint' => null,
-            'jwt.oidc.public_key_path' => $publicKeyPath,
+            'jwt.oidc.public_key_paths' => $publicKeyPath,
             'jwt.oidc.issuer' => 'https://auth.test.local',
             'security.naughty_words_list' => '',
             'services.anthropic.api_key' => null,
@@ -218,7 +218,7 @@ trait SignedInWorld
                 'iss' => 'https://auth.test.local', 'aud' => 'solari', 'iat' => $now - 60, 'nbf' => $now - 60, 'exp' => $now + 86400,
                 'jti' => (string) Str::uuid(), 'sid' => md5('t3|'.$actor), 'sub' => $a['id'], 'partition_id' => $a['home'],
                 'username' => 't3_'.$actor, 'is_system_user' => $a['system'], 'is_active' => true,
-            ], $this->worldPrivateKey, 'RS256', 't3-test-key');
+            ], $this->worldPrivateKey, 'RS256', \NewSolari\Core\Crypto\TokenKey::fromPem($this->worldPrivateKey)->id);
         }
 
         return $this->worldTokens[$actor];
