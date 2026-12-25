@@ -2610,12 +2610,12 @@
             "source": {
                 "type": "git",
                 "url": "git@github.com:magikfoxzero/solari-module-identity.git",
-                "reference": "5c41aabbdbb6137fe6a9f5878800e432ca836178"
+                "reference": "4eb6cef048b6aabdd4b33cb7816cc5f63b0f3fd9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/magikfoxzero/solari-module-identity/zipball/5c41aabbdbb6137fe6a9f5878800e432ca836178",
-                "reference": "5c41aabbdbb6137fe6a9f5878800e432ca836178",
+                "url": "https://api.github.com/repos/magikfoxzero/solari-module-identity/zipball/4eb6cef048b6aabdd4b33cb7816cc5f63b0f3fd9",
+                "reference": "4eb6cef048b6aabdd4b33cb7816cc5f63b0f3fd9",
                 "shasum": ""
             },
             "require": {
